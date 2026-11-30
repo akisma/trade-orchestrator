@@ -29,7 +29,7 @@ MAX_ENTRIES = 20   # per day, both directions combined
 POLL = 4           # seconds between price checks
 COLLAR = 0.10      # entry limit sits this far through the last price; we never chase further
 LATE = 1.00        # skip the signal if price is already this far past the broken level
-TWIN_CONTRACTS = 4  # s6: 4 at-the-money contracts move about like 200 shares
+TWIN_CONTRACTS = 4  # s6: 4 at-the-money contracts move about like 200 shares; scaled down on a partial share fill
 PID = STATE / "scalp.pid"
 
 
@@ -101,7 +101,7 @@ def flatten(tag, suffix=""):
 
 def enter(n, side, price, tgt, stp, qty=QTY, suffix=""):
     """Enter long (side 1) or short (side -1) with a tight limit; once filled, attach a one-cancels-other exit.
-    Returns True if a position was opened."""
+    Returns the number of shares filled (0 if no position was opened)."""
     word, exit_word = ("buy", "sell") if side == 1 else ("sell", "buy")
     limit = round(price + side * COLLAR, 2)
     try:
@@ -137,7 +137,7 @@ def enter(n, side, price, tgt, stp, qty=QTY, suffix=""):
         flatten(f"bail{n}", suffix)
         return False
     log(f"  s5 ENTRY {n}: {'long' if side == 1 else 'short'} {filled} {SYMBOL} @ {fill:.2f} | target {take:.2f} | stop {stop:.2f}")
-    return True
+    return filled
 
 
 def open_twin(n, side, spot, next_session, contracts=TWIN_CONTRACTS, suffix=""):
@@ -225,9 +225,11 @@ def trade_day(op, cl, next_session):
                 else:
                     entries += 1
                     log(f"  s5 SIGNAL: step {'up' if side == 1 else 'down'} #{steps.up if side == 1 else steps.down}, broke {level:.2f}, price {p:.2f}")
-                    in_pos = enter(entries, side, p, tgt, stp)
+                    filled = enter(entries, side, p, tgt, stp)
+                    in_pos = bool(filled)
                     if in_pos and now >= twins_ok_from:
-                        twin = open_twin(entries, side, p, next_session)
+                        # match the twin to the shares actually filled: one at-the-money contract moves like ~50 shares
+                        twin = open_twin(entries, side, p, next_session, contracts=max(1, round(filled / 50)))
         except Exception:
             log(f"s5 loop error:\n{traceback.format_exc()}")
         time.sleep(POLL)
