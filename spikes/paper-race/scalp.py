@@ -104,6 +104,14 @@ def enter(n, side, price, tgt, stp, qty=QTY, suffix=""):
     Returns the number of shares filled (0 if no position was opened)."""
     word, exit_word = ("buy", "sell") if side == 1 else ("sell", "buy")
     limit = round(price + side * COLLAR, 2)
+    # the shared paper account can run short of buying power; trade fewer shares rather than skip the signal
+    fits = int(0.9 * float(api("GET", f"{TRADE}/account")["buying_power"]) / price)
+    if fits < qty:
+        log(f"  s5 entry {n}: buying power fits {fits} shares, not {qty}")
+        qty = fits
+    if qty < 20:
+        log(f"  s5 entry {n}: skipped, not enough buying power")
+        return False
     try:
         o = api("POST", f"{TRADE}/orders", body=dict(symbol=SYMBOL, qty=str(qty), side=word, type="limit", limit_price=f"{limit:.2f}",
                                                      time_in_force="day", client_order_id=cid(f"e{n}", suffix)))
