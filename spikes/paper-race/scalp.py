@@ -200,7 +200,9 @@ def trade_day(op, cl, next_session):
     done = [o for o in api("GET", f"{TRADE}/orders", params=dict(status="all", after=op.isoformat(), limit=500))
             if o["client_order_id"].startswith(today) and "-test" not in o["client_order_id"]]
     held = positions()
-    entries, in_pos = len(done), SYMBOL in held
+    # continue numbering after the highest entry already sent today (a rejected entry leaves a gap in the count)
+    entries = max([int(o["client_order_id"].rsplit("-e", 1)[1]) for o in done], default=0)
+    in_pos = SYMBOL in held
     # s4's overnight MU options are sold by race.py at open + 5 min; after that any MU option here is our twin
     twins_ok_from = op + timedelta(minutes=6)
     twin = next((s for s, p in held.items() if p.get("asset_class") == "us_option" and race.option_root(s) == SYMBOL), None) \
