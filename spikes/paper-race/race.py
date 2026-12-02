@@ -33,12 +33,13 @@ RACE_START = "2026-11-25"
 S1 = {}  # retired Dec 1 2026 (was SOXS 14.4k, SQQQ 27.5k, MUD 33.1k): lost on each of four sessions
 S1_STOP = 0.05
 S2 = {}  # retired Dec 1 2026 (was DELL, SNDK, AMAT, AAOI, BE)
-SCALP = {"MU": 40_000, "SNDK": 40_000, "IREN": 40_000}  # s5 trend scalp (scalp.py): dollars per paper trade
+SCALP = {"MU": 140_000}  # s5 trend scalp (scalp.py): dollars per paper trade (~200 shares of MU, as on earlier days).
+# The user asked for MU only from Dec 2; SNDK and IREN also passed the study and can be added here.
 S3 = {"SOXL": 33_000, "MUU": 42_000}
 S3_TRIGGER = -3.0  # percent, open → 5 min before the close
 S4 = {"MU": 7_500, "DELL": 7_500}  # premium budget per underlying per night
 STRATEGY_OF = {**{s: "s1" for s in S1}, **{s: "s2" for s in S2}, **{s: "s3" for s in S3}}
-NAMES = {"s1": "Down ETFs all day", "s2": "Short weak opens at 10:00", "s3": "Overnight rebound", "s4": "Overnight straddle", "s5": "Trend scalp MU, SNDK, IREN", "s6": "MU scalp, options twin"}
+NAMES = {"s1": "Down ETFs all day", "s2": "Short weak opens at 10:00", "s3": "Overnight rebound", "s4": "Overnight straddle", "s5": "MU trend scalp", "s6": "MU scalp, options twin"}
 DRY = False
 
 
