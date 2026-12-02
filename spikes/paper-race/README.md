@@ -1,6 +1,6 @@
 # Paper race (throwaway spike)
 
-Six mechanical strategies racing in one Alpaca **paper** account, to see how each behaves in live
+Mechanical strategies racing in one Alpaca **paper** account, to see how each behaves in live
 market conditions. This is an experiment harness, not the orchestrator: no tests, no risk layer,
 stdlib only. `race.py` hard-codes the paper endpoint and refuses to start without paper keys.
 
@@ -8,20 +8,24 @@ Started 2026-11-25; planned to run through Fri 2026-12-04 (7 sessions; Nov 27 cl
 
 ## The strategies
 
-| | Rule | Picks ($ per position) |
+| | Rule | Picks |
 |---|---|---|
-| s1 Down ETFs all day | Buy at the open with a 5% stop; sell 5 min before the close | SOXS 14.4k, SQQQ 27.5k, MUD 33.1k |
-| s2 Short weak opens | At 10:00 short names whose first 30 min were red; cover 5 min before the close | DELL 17.3k, SNDK 10.2k, AMAT 14.5k, AAOI 10k, MU 11.5k, BE 11.5k |
 | s3 Overnight rebound | 5 min before the close, buy names down 3%+ since the open; sell at the next open | SOXL 33k, MUU 42k |
 | s4 Overnight straddle | 5 min before the close, buy an at-the-money call + put (nearest expiry after the next session); sell 5 min after the next open | MU, DELL: $7.5k premium each |
+| s5 Trend scalp | Intraday, both directions. The second or later consecutive step (swings of 0.45% of the open) starts a trend: buy on steps up, short on steps down, tight limit entry. No target; the exit is a stop trailing 1.8% of the open behind the best price, resting at Alpaca. One trend at a time per symbol, flat 6 min before the close. Runs in `scalp.py` | MU, SNDK, IREN: $40k a trade |
+| s6 MU options twin | On each s5 MU entry, also buy at-the-money calls (up) or puts (down), one contract per ~50 shares, nearest expiry that is not today; sell when the share trade ends | MU options |
 
-| s5 MU step scalp, both ways | Intraday: on the second or later consecutive step down (swings of about $2.50) short, on the second or later step up go long, each with a tight limit; target and stop about $5 either side of the fill; one position at a time; flat 6 min before the close. Runs in `scalp.py` | MU, 200 shares |
-| s6 MU scalp, options twin | On every s5 entry, also buy 4 at-the-money MU calls (long) or puts (short), nearest expiry that is not today; sell when the share trade ends. Same entries and exits as s5, so shares and options compare directly. Also in `scalp.py` | MU options, 4 contracts |
+Retired on Dec 1 2026 after losing on each of four sessions: s1 (buy SOXS, SQQQ, MUD at the open, hold to
+the close) and s2 (at 10:00 short names whose first 30 minutes were red). Their code is still in `race.py`
+with empty pick lists. From Nov 25 to Dec 1, s5 used a fixed target and stop of 0.9% on MU only.
 
-Each strategy has about $75k (s4 risks premium only). Positions inside a strategy are sized by
-inverse volatility. Picks come from a hindsight study of Oct 13 – Nov 24 2026, a single crash
-regime, so they are flattered. NVDA and anything driven by it directly (NVDQ) is excluded as an
-anomaly; cybersecurity names are excluded as too quiet.
+s5 also writes an alert for every trend start and end to `state/alerts.log`, tracked on polled prices so it
+does not depend on the paper fill. Set `SLACK_WEBHOOK_URL` in `.env` to have the runner post alerts to Slack.
+`python3 spikes/paper-race/scalp.py replay 2026-12-01` prints what the alerts would have been on a past day.
+
+The s5 exit comes from a 35-session hindsight study (Oct 13 – Dec 1 2026): at $40k a trade it made about
++$5.6k on MU, +$18k on SNDK and +$13k on IREN, and lost on SOXL (−$21k) and CRWD (−$12k). The picks are the
+names it worked on, so they are flattered. NVDA and cybersecurity names are excluded at the user's request.
 
 ## Running it
 

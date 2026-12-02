@@ -30,14 +30,15 @@ DATA = "https://data.alpaca.markets"
 RACE_START = "2026-11-25"
 
 # dollars per position; shares are computed from the price at entry
-S1 = {"SOXS": 14_400, "SQQQ": 27_500, "MUD": 33_100}
+S1 = {}  # retired Dec 1 2026 (was SOXS 14.4k, SQQQ 27.5k, MUD 33.1k): lost on each of four sessions
 S1_STOP = 0.05
-S2 = {"DELL": 17_300, "SNDK": 10_200, "AMAT": 14_500, "AAOI": 10_000, "BE": 11_500}  # MU belongs to s5 (scalp.py)
+S2 = {}  # retired Dec 1 2026 (was DELL, SNDK, AMAT, AAOI, BE)
+SCALP = {"MU": 40_000, "SNDK": 40_000, "IREN": 40_000}  # s5 trend scalp (scalp.py): dollars per paper trade
 S3 = {"SOXL": 33_000, "MUU": 42_000}
 S3_TRIGGER = -3.0  # percent, open → 5 min before the close
 S4 = {"MU": 7_500, "DELL": 7_500}  # premium budget per underlying per night
 STRATEGY_OF = {**{s: "s1" for s in S1}, **{s: "s2" for s in S2}, **{s: "s3" for s in S3}}
-NAMES = {"s1": "Down ETFs all day", "s2": "Short weak opens at 10:00", "s3": "Overnight rebound", "s4": "Overnight straddle", "s5": "MU step scalp, both ways", "s6": "MU scalp, options twin"}
+NAMES = {"s1": "Down ETFs all day", "s2": "Short weak opens at 10:00", "s3": "Overnight rebound", "s4": "Overnight straddle", "s5": "Trend scalp MU, SNDK, IREN", "s6": "MU scalp, options twin"}
 DRY = False
 
 
@@ -166,6 +167,8 @@ def ev_exits_am(_next):
 
 
 def ev_s1_entry(_next):
+    if not S1:
+        return
     log("EVENT s1 entry: buy down ETFs with a 5% stop")
     snap, pos = snapshots(list(S1)), positions()
     for s, dollars in S1.items():
@@ -185,6 +188,8 @@ def ev_options_exit(_next):
 
 
 def ev_s2_entry(_next):
+    if not S2:
+        return
     log("EVENT s2 entry: short names whose first 30 minutes were red")
     snap, pos = snapshots(list(S2)), positions()
     for s, dollars in S2.items():
@@ -246,7 +251,7 @@ def s4_entry(next_session):
 
 
 def ev_close(next_session):
-    log("EVENT close: exit s1 + s2, then overnight entries s3 + s4")
+    log("EVENT close: overnight entries s3 + s4")
     flatten("s1", list(S1), "exit")
     flatten("s2", list(S2), "exit")
     snap, pos = snapshots(list(S3)), positions()
@@ -266,7 +271,7 @@ def ev_afterhours(_next):
     """If the close was missed (e.g. the laptop was asleep), close leftover day positions in the after-hours
     session with limit orders rather than carry them overnight."""
     pos = positions()
-    left = [s for s in list(S1) + list(S2) + ["MU"] if s in pos]
+    left = [s for s in list(S1) + list(S2) + list(SCALP) if s in pos]
     if not left:
         return
     log(f"AFTER-HOURS RECOVERY: {left} still open after the close; closing with limit orders")
