@@ -9,6 +9,9 @@ For each symbol in race.SCALP:
     since entry. On paper it rests at Alpaca as a trailing-stop order, so it holds if this process dies.
   - One trend at a time per symbol; signals during a trend are ignored. No new trends in the last 30 minutes;
     everything is closed 6 minutes before the close.
+  - Alerts start 30 minutes before the open (the user trades from about then). Paper orders start at the open.
+    Before the open the free data feed is very thin, so those alerts are labelled; a price older than
+    2 minutes is never used.
 
 Alerts follow the signal, tracked on polled prices, so they do not depend on whether the paper order filled.
 They go to state/alerts.log and, if SLACK_WEBHOOK_URL is set in .env, straight to Slack.
@@ -19,7 +22,7 @@ that is not today, sold when the share trade ends.
 In a 35-session study (Oct 13 – Dec 1 2026) this exit beat a fixed target on MU, SNDK and IREN and lost on
 SOXL and CRWD, so treat it as an experiment, not an edge.
 
-Usage: scalp.py start | stop | replay [YYYY-MM-DD] | run
+Usage: scalp.py start | stop | replay [YYYY-MM-DD [sip|iex]] | run
 """
 import json, os, signal, subprocess, sys, time, traceback, urllib.request
 from datetime import datetime, timedelta
@@ -32,6 +35,8 @@ SWING, TRAIL, LATE = 0.00451, 0.01804, 0.0015   # fractions of the day's opening
 MAX_ENTRIES = 20                         # per symbol per day
 POLL = 4                                 # seconds between price checks
 TWIN_SYMBOL, SHARES_PER_CONTRACT = "MU", 50   # one at-the-money contract moves about like 50 shares
+PRE = timedelta(minutes=30)               # alerts begin this long before the open
+STALE = 120                               # seconds; ignore a last trade older than this
 PID = STATE / "scalp.pid"
 ALERTS = STATE / "alerts.log"
 WEBHOOK = race.ENV.get("SLACK_WEBHOOK_URL", "")
@@ -260,11 +265,16 @@ def trade_day(op, cl, next_session):
             for sym in SCALP:
                 sn = snap.get(sym, {})
                 if sym not in trackers:
-                    if not (sn.get("open") and sn.get("open_is_today")):
+                    pre = now < op + timedelta(seconds=90)   # before the open there is no opening price yet: size off the current price
+                    ref = sn.get("price") if pre else (sn.get("open") if sn.get("open_is_today") else None)
+                    if not ref or (pre and (sn.get("age") or 1e9) > STALE):
                         continue
-                    tr = trackers[sym] = Tracker(sym, sn["open"])
-                    bars = api("GET", f"{DATA}/v2/stocks/bars", params=dict(symbols=sym, timeframe="1Min", start=op.isoformat(), feed="iex", limit=10000))
+                    tr = trackers[sym] = Tracker(sym, ref)
+                    bars = api("GET", f"{DATA}/v2/stocks/bars", params=dict(symbols=sym, timeframe="1Min", feed=race.data_feed(), limit=10000,
+                                                                              start=(op - timedelta(minutes=90) if pre else op).isoformat()))
                     warm = (bars.get("bars") or {}).get(sym, [])
+                    if warm:
+                        tr.steps = Steps(ref * SWING, warm[0]["o"])
                     for b in warm:  # rebuild today's swings so far; no alerts for the past
                         tr.steps.feed(b["h"], b["l"])
                     sent = [o["client_order_id"] for o in api("GET", f"{TRADE}/orders", params=dict(status="all", after=op.isoformat(), symbols=sym, limit=500))
@@ -275,10 +285,10 @@ def trade_day(op, cl, next_session):
                         q = float(held[sym]["qty"])
                         tr.trend = tr.last_side = 1 if q > 0 else -1
                         tr.ref, tr.best = float(held[sym]["avg_entry_price"]), float(held[sym]["current_price"])
-                    log(f"s5 {sym} live: open {sn['open']:.2f}, swing ${sn['open'] * SWING:.2f}, trailing stop ${tr.trail:.2f}, ${SCALP[sym]:,} a trade | "
+                    log(f"s5 {sym} live ({'pre-market, ' if now < op else ''}{race.data_feed()} feed): reference {ref:.2f}, swing ${ref * SWING:.2f}, trailing stop ${tr.trail:.2f}, ${SCALP[sym]:,} a trade | "
                         f"warmed up on {len(warm)} bars, {tr.entries} entries already today{', holding a paper position' if paper[sym] else ''}")
                 p = sn.get("price")
-                if not p:
+                if not p or (sn.get("age") or 0) > STALE:
                     continue
                 tr = trackers[sym]
                 if paper[sym] and sym not in held:
@@ -290,8 +300,14 @@ def trade_day(op, cl, next_session):
                 event = tr.tick(p, now < cl - timedelta(minutes=30))
                 if not event:
                     continue
-                alert(say(tr, event, p))
+                tag = ""
+                if now < op:
+                    tag = "PRE-MARKET" + (" (thin free data, check your chart)" if race.data_feed() == "iex" else "") + ": "
+                alert(tag + say(tr, event, p))
                 if event[0] == "start":
+                    if now < op + timedelta(seconds=90):
+                        log(f"  s5 {sym}: before the open, alert only, no paper order")
+                        continue
                     if paper[sym]:
                         log(f"  s5 {sym}: paper still holds the previous position, no new paper entry")
                         continue
@@ -315,7 +331,7 @@ def run():
             log(f"s5 calendar lookup failed: {e}")
             time.sleep(60)
             continue
-        if sess and sess[0] not in traded and sess[1] + timedelta(seconds=90) <= now < sess[2] - timedelta(minutes=6):
+        if sess and sess[0] not in traded and sess[1] - PRE <= now < sess[2] - timedelta(minutes=6):
             traded.add(sess[0])
             try:
                 trade_day(sess[1], sess[2], next(x[0] for x in sessions() if x[0] > sess[0]))
@@ -330,10 +346,12 @@ def run():
 def replay():
     """Feed one day's one-minute bars through the alert logic and print what it would have said. No orders."""
     day = sys.argv[2] if len(sys.argv) > 2 else race.today().isoformat()
-    op = datetime.fromisoformat(f"{day}T09:30:00").replace(tzinfo=ET)
+    op = datetime.fromisoformat(f"{day}T09:30:00").replace(tzinfo=ET) - PRE
+    feed = sys.argv[3] if len(sys.argv) > 3 else ("sip" if day < race.today().isoformat() else race.data_feed())
+    print(f"replay {day} from {op:%H:%M} ET on the {feed} feed")
     cl = next((x[2] for x in sessions() if x[0].isoformat() == day), datetime.fromisoformat(f"{day}T16:00:00").replace(tzinfo=ET))
     for sym in SCALP:
-        bars = api("GET", f"{DATA}/v2/stocks/bars", params=dict(symbols=sym, timeframe="1Min", start=op.isoformat(), end=cl.isoformat(), feed="iex", limit=10000))
+        bars = api("GET", f"{DATA}/v2/stocks/bars", params=dict(symbols=sym, timeframe="1Min", start=op.isoformat(), end=cl.isoformat(), feed=feed, limit=10000))
         bars = (bars.get("bars") or {}).get(sym, [])
         if not bars:
             print(f"{sym}: no bars for {day}")

@@ -17,7 +17,7 @@ re-runs idempotent (Alpaca rejects a duplicate id).
 Usage: race.py start | stop | status | plan | run
 """
 import json, os, re, signal, subprocess, sys, time, traceback, urllib.error, urllib.parse, urllib.request
-from datetime import date, datetime, timedelta, time as dtime
+from datetime import date, datetime, timedelta, timezone, time as dtime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -99,14 +99,33 @@ def pct(a, b):
     return (a / b - 1) * 100
 
 
+_FEED = (None, None)
+
+
+def data_feed():
+    """"sip" (the full market; needs Alpaca's paid data plan) when the account has it, else the free "iex" feed,
+    which is one small exchange and very thin outside regular hours. Checked once a day."""
+    global _FEED
+    if _FEED[0] != today():
+        try:
+            api("GET", f"{DATA}/v2/stocks/trades/latest", params=dict(symbols="SPY", feed="sip"))
+            _FEED = (today(), "sip")
+        except ApiError:
+            _FEED = (today(), "iex")
+    return _FEED[1]
+
+
 def snapshots(symbols):
-    """Real-time snapshot on the free IEX feed. Price = last trade (the IEX bid/ask is not reliable)."""
-    raw = api("GET", f"{DATA}/v2/stocks/snapshots", params=dict(symbols=",".join(symbols), feed="iex"))
+    """Real-time snapshot. Price = last trade (the free feed's bid/ask is not reliable); age = seconds since it."""
+    raw = api("GET", f"{DATA}/v2/stocks/snapshots", params=dict(symbols=",".join(symbols), feed=data_feed()))
     out = {}
     for s, sn in raw.items():
-        bar = sn.get("dailyBar") or {}
+        bar, lt = sn.get("dailyBar") or {}, sn.get("latestTrade") or {}
         bar_day = datetime.fromisoformat(bar["t"].replace("Z", "+00:00")).astimezone(ET).date() if bar.get("t") else None
-        out[s] = dict(price=(sn.get("latestTrade") or {}).get("p"), open=bar.get("o"), open_is_today=bar_day == today())
+        age = None
+        if lt.get("t"):
+            age = (datetime.now(timezone.utc) - datetime.fromisoformat(re.sub(r"(\.\d{6})\d*", r"\1", lt["t"]).replace("Z", "+00:00"))).total_seconds()
+        out[s] = dict(price=lt.get("p"), age=age, open=bar.get("o"), open_is_today=bar_day == today())
     return out
 
 
