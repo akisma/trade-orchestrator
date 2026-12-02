@@ -12,7 +12,7 @@ Started 2026-11-25; planned to run through Fri 2026-12-04 (7 sessions; Nov 27 cl
 |---|---|---|
 | s3 Overnight rebound | 5 min before the close, buy names down 3%+ since the open; sell at the next open | SOXL 33k, MUU 42k |
 | s4 Overnight straddle | 5 min before the close, buy an at-the-money call + put (nearest expiry after the next session); sell 5 min after the next open | MU, DELL: $7.5k premium each |
-| s5 Trend scalp | Intraday, both directions. The second or later consecutive step (swings of 0.45% of the open) starts a trend: buy on steps up, short on steps down, tight limit entry. No target; the exit is a stop trailing 1.8% of the open behind the best price, resting at Alpaca. One trend at a time per symbol, flat 6 min before the close. Runs in `scalp.py` | MU, SNDK, IREN: $40k a trade |
+| s5 Trend scalp | Intraday, both directions. The second or later consecutive step (swings of 0.45% of the open) starts a trend: buy on steps up, short on steps down, tight limit entry. No target; the exit is a stop trailing 1.8% of the open behind the best price, resting at Alpaca. One trend at a time per symbol, flat 6 min before the close. Runs in `scalp.py` | MU, $140k a trade (about 200 shares). SNDK and IREN also passed the study and can be added in `race.SCALP` |
 | s6 MU options twin | On each s5 MU entry, also buy at-the-money calls (up) or puts (down), one contract per ~50 shares, nearest expiry that is not today; sell when the share trade ends | MU options |
 
 Retired on Dec 1 2026 after losing on each of four sessions: s1 (buy SOXS, SQQQ, MUD at the open, hold to
